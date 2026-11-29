@@ -6,6 +6,14 @@ from kivy.uix.textinput import TextInput
 from soh_model import estimer_soh
 
 
+def diagnostic_soh(soh):
+    if soh >= 85.0:
+        return "Bon etat"
+    if soh >= 60.0:
+        return "A surveiller"
+    return "Faible / A verifier"
+
+
 class BatterieLayout(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(orientation="vertical", padding=16, spacing=10, **kwargs)
@@ -25,7 +33,8 @@ class BatterieLayout(BoxLayout):
             v = float(self.tension_input.text.strip())
             r = float(self.res_input.text.strip())
             soh = estimer_soh(v, r)
-            self.resultat_label.text = f"SoH estime : {soh:.1f} %"
+            etat = diagnostic_soh(soh)
+            self.resultat_label.text = f"SoH estime : {soh:.1f} % ({etat})"
         except ValueError:
             self.resultat_label.text = "Erreur : saisissez deux nombres valides."
 
