@@ -4,6 +4,7 @@ from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.textinput import TextInput
 from soh_model import evaluer_batterie
+from telemetry_log import compter_alertes_en_attente, enregistrer_diagnostic
 
 
 class BatterieLayout(BoxLayout):
@@ -34,10 +35,14 @@ class BatterieLayout(BoxLayout):
             temp_c = float(temp_txt) if temp_txt else 25.0
 
             res = evaluer_batterie(v, r, temp_c=temp_c, battery_id=bat_id)
+            enregistrer_diagnostic(res)
+            attente = compter_alertes_en_attente()
+
             self.resultat_label.text = (
                 f"[{res['battery_id']}] Chimie : {res['chimie']} ({res['confiance_pct']:.0f}%)\n"
                 f"SoH : {res['soh_pct']:.1f}% | Etat : {res['etat']}\n"
-                f"Alerte : {res['alerte']} -> {res['action']}"
+                f"Alerte : {res['alerte']} -> {res['action']}\n"
+                f"Journal local : enregistre ({attente} alerte(s) en attente d'envoi)"
             )
         except ValueError:
             self.resultat_label.text = "Erreur : verifiez les valeurs numeriques (tension, resistance, temp)."
