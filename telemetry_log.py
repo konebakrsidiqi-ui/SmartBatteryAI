@@ -4,6 +4,30 @@ from pathlib import Path
 from urllib import error, request
 
 LOG_PATH = Path("alertes_log.jsonl")
+_STATUTS_INACTIFS = {"", "ok", "aucune", "none", "null"}
+
+
+def _est_alerte_active(item: dict) -> bool:
+    valeur = item.get("alerte")
+    if valeur is None:
+        return False
+    return str(valeur).strip().lower() not in _STATUTS_INACTIFS
+
+
+def _charger_lignes_jsonl(path: Path) -> list[dict]:
+    lignes: list[dict] = []
+    with path.open("r", encoding="utf-8") as f:
+        for ligne in f:
+            texte = ligne.strip()
+            if not texte:
+                continue
+            try:
+                data = json.loads(texte)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict):
+                lignes.append(data)
+    return lignes
 
 
 def enregistrer_diagnostic(diagnostic, site_id="SITE-01", log_file=LOG_PATH):
@@ -23,14 +47,9 @@ def compter_alertes_en_attente(log_file=LOG_PATH):
     if not path.exists():
         return 0
     en_attente = 0
-    with path.open("r", encoding="utf-8") as f:
-        for ligne in f:
-            ligne = ligne.strip()
-            if not ligne:
-                continue
-            item = json.loads(ligne)
-            if not item.get("envoye", False) and item.get("alerte") != "OK":
-                en_attente += 1
+    for item in _charger_lignes_jsonl(path):
+        if not item.get("envoye", False) and _est_alerte_active(item):
+            en_attente += 1
     return en_attente
 
 
@@ -51,18 +70,12 @@ def synchroniser_alertes(endpoint_url="", log_file=LOG_PATH, simuler_sans_url=Tr
     if not path.exists():
         return 0, 0, "Aucun journal d'alertes trouve"
 
-    lignes = []
-    with path.open("r", encoding="utf-8") as f:
-        for ligne in f:
-            ligne = ligne.strip()
-            if ligne:
-                lignes.append(json.loads(ligne))
-
+    lignes = _charger_lignes_jsonl(path)
     envoyees = 0
     erreur_reseau = False
 
     for item in lignes:
-        est_alerte = item.get("alerte") != "OK"
+        est_alerte = _est_alerte_active(item)
         deja_envoye = item.get("envoye", False)
         if est_alerte and not deja_envoye and not erreur_reseau:
             if endpoint_url:
@@ -87,7 +100,7 @@ def synchroniser_alertes(endpoint_url="", log_file=LOG_PATH, simuler_sans_url=Tr
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
 
     restant = sum(
-        1 for item in lignes if not item.get("envoye", False) and item.get("alerte") != "OK"
+        1 for item in lignes if not item.get("envoye", False) and _est_alerte_active(item)
     )
 
     if erreur_reseau:
