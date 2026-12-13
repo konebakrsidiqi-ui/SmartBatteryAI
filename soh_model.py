@@ -32,66 +32,140 @@ def r_reference_par_chimie(chimie):
     }
     return references.get(chimie, 8.0)
 
-
 def estimer_soh(tension_v, resistance_mohm, r_neuve_mohm=None, temp_c=25.0):
-    """
-    Estime le State of Health (0 a 100 %) a partir de la tension, de la resistance interne
-    et d'une resistance de reference (ajustee si besoin).
-    """
-    chimie, _, _ = detecter_chimie(tension_v, resistance_mohm, temp_c=temp_c)
-    r_ref = r_neuve_mohm if (r_neuve_mohm and r_neuve_mohm > 0) else r_reference_par_chimie(chimie)
-
-    if resistance_mohm <= 0:
+    """Estime le State of Health (0 a 100 %) a partir de la tension et de la resistance interne."""
+    if tension_v < 0 or resistance_mohm <= 0:
         return 0.0
 
-    # Correction legere de temperature autour de 25 C
-    facteur_temp = 1.0 + 0.005 * (temp_c - 25.0)
-    r_corrigee = max(0.1, resistance_mohm / max(0.5, facteur_temp))
+    chimie, _, _ = detecter_chimie(tension_v, resistance_mohm, temp_c=temp_c)
+    r_ref = (
+        r_neuve_mohm
+        if (r_neuve_mohm is not None and r_neuve_mohm > 0)
+        else r_reference_par_chimie(chimie)
+    )
 
-    # Ratio de resistance : plus R augmente vs R_ref, plus le SoH baisse
+    facteur_temp = max(0.5, 1.0 + 0.005 * (temp_c - 25.0))
+    r_corrigee = max(0.1, resistance_mohm / facteur_temp)
     ratio = r_ref / r_corrigee
     soh_res = min(100.0, max(0.0, ratio * 100.0))
 
-    # Bonus/malus leger selon la tension observee
-    if chimie == "Lithium":
-        soh_v = min(100.0, max(0.0, ((tension_v - 11.5) / (13.3 - 11.5)) * 100.0))
-    else:
-        soh_v = min(100.0, max(0.0, ((tension_v - 10.5) / (12.7 - 10.5)) * 100.0))
+    if chimie != "Lithium":
+        if tension_v < 11.5:
+            soh_res *= 0.75
+        elif tension_v < 12.0:
+            soh_res *= 0.90
 
-    soh = 0.75 * soh_res + 0.25 * soh_v
-    return round(min(100.0, max(0.0, soh)), 1)
+    return round(min(100.0, max(0.0, soh_res)), 1)
 
 
 def evaluer_batterie(tension_v, resistance_mohm, r_neuve_mohm=None, temp_c=25.0, battery_id="BAT-001"):
-    """
-    Retourne un dictionnaire complet pret pour l'interface technicien et l'alerte distante.
-    """
+    """Produit le diagnostic complet pour l'interface et l'export."""
     chimie, confiance, remarque = detecter_chimie(tension_v, resistance_mohm, temp_c=temp_c)
     soh = estimer_soh(tension_v, resistance_mohm, r_neuve_mohm=r_neuve_mohm, temp_c=temp_c)
 
-    if soh >= 85.0:
-        etat = "Bon etat"
-        alerte = "OK"
-        action = "Exploitation normale"
-    elif soh >= 60.0:
-        etat = "A surveiller"
-        alerte = "ALERTE_MODERE"
-        action = "Verifier charge et surveiller evolution de la resistance"
+    if tension_v < 0 or resistance_mohm <= 0:
+        etat = "Invalide"
+        alerte = "Mesure hors plage"
+        action = "Verifier capteurs et connexions"
+        recuperable = "Non"
+        motif_recuperation = "Donnees invalides"
+    elif chimie == "Lithium":
+        if soh >= 80.0 and tension_v >= 12.8:
+            etat = "Bon"
+            alerte = "Aucune"
+            action = "Service normal"
+            recuperable = "Non requis"
+            motif_recuperation = "Pack lithium sain"
+        elif soh >= 50.0 and tension_v >= 11.5:
+            etat = "A surveiller"
+            alerte = "Degradation moderee"
+            action = "Verifier BMS / equilibrage"
+            recuperable = "A verifier"
+            motif_recuperation = "Verifier BMS/cellules"
+        else:
+            etat = "Critique"
+            alerte = "Tension basse ou resistance elevee"
+            action = "Verifier BMS / cellules"
+            recuperable = "Non"
+            motif_recuperation = "Tension basse ou resistance elevee"
     else:
-        etat = "Faible / A verifier"
-        alerte = "ALERTE_CRITIQUE"
-        action = "Diagnostic approfondi / remise en etat ou remplacement"
-
-    if confiance < 60.0 and alerte == "OK":
-        alerte = "VERIFICATION_CHIMIE"
+        if soh >= 80.0 and tension_v >= 12.2:
+            etat = "Bon"
+            alerte = "Aucune"
+            action = "Service normal"
+            recuperable = "Non requis"
+            motif_recuperation = "Batterie saine"
+        elif soh >= 50.0 and tension_v >= 11.5:
+            etat = "A surveiller"
+            alerte = "Degradation moderee"
+            action = "Charge / desulfatation legere"
+            recuperable = "Recuperable"
+            motif_recuperation = "Desulfatation / charge possible"
+        else:
+            etat = "Critique"
+            alerte = "SoH faible / tension basse"
+            action = "Tester desulfatation ou remplacement"
+            recuperable = "Recuperable" if tension_v >= 10.5 else "Non recuperable"
+            motif_recuperation = (
+                "Desulfatation / charge possible"
+                if tension_v >= 10.5
+                else "Batterie trop faible ou cellule HS"
+            )
 
     return {
         "battery_id": battery_id,
         "chimie": chimie,
-        "confiance_pct": confiance,
+        "confidence_pct": confiance,
         "soh_pct": soh,
         "etat": etat,
         "alerte": alerte,
         "action": action,
+        "recuperable": recuperable,
+        "motif_recuperation": motif_recuperation,
         "remarque": remarque,
     }
+
+import csv
+from datetime import datetime
+from pathlib import Path
+
+def enregistrer_diagnostic_csv(diag, tension_v, resistance_mohm, temp_c, chemin_csv="diagnostics_log.csv"):
+    """Ajoute une ligne de diagnostic dans un fichier CSV."""
+    fichier = Path(chemin_csv)
+    nouveau = not fichier.exists()
+    champs = [
+        "timestamp",
+        "battery_id",
+        "tension_v",
+        "resistance_mohm",
+        "temp_c",
+        "chimie",
+        "confidence_pct",
+        "soh_pct",
+        "etat",
+        "recuperable",
+        "motif_recuperation",
+        "alerte",
+        "action",
+    ]
+    ligne = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "battery_id": diag.get("battery_id", ""),
+        "tension_v": tension_v,
+        "resistance_mohm": resistance_mohm,
+        "temp_c": temp_c,
+        "chimie": diag.get("chimie", ""),
+        "confidence_pct": diag.get("confidence_pct", ""),
+        "soh_pct": diag.get("soh_pct", ""),
+        "etat": diag.get("etat", ""),
+        "recuperable": diag.get("recuperable", ""),
+        "motif_recuperation": diag.get("motif_recuperation", ""),
+        "alerte": diag.get("alerte", ""),
+        "action": diag.get("action", ""),
+    }
+    with open(fichier, "a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=champs)
+        if nouveau:
+            writer.writeheader()
+        writer.writerow(ligne)
+    return str(fichier)

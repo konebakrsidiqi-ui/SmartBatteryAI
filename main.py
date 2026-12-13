@@ -1,4 +1,5 @@
 from kivy.app import App
+from kivy.core.clipboard import Clipboard
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -52,12 +53,18 @@ class BatterieLayout(BoxLayout):
             enregistrer_diagnostic(res)
             attente = compter_alertes_en_attente()
 
-            self.resultat_label.text = (
-                f"[{res['battery_id']}] Chimie : {res['chimie']} ({res['confiance_pct']:.0f}%)\n"
-                f"SoH : {res['soh_pct']:.1f}% | Etat : {res['etat']}\n"
-                f"Alerte : {res['alerte']} -> {res['action']}\n"
-                f"Journal local : enregistre ({attente} alerte(s) en attente)"
+            resume_whatsapp = (
+                f"*Diagnostic Batterie : {res['battery_id']}*\n"
+                f"- Chimie : {res['chimie']} ({res['confidence_pct']:.0f}%)\n"
+                f"- SoH : {res['soh_pct']:.1f}% | Etat : {res['etat']}\n"
+                f"- Decision : *{res['recuperable']}*\n"
+                f"- Motif : {res['motif_recuperation']}\n"
+                f"- Alerte : {res['alerte']} -> {res['action']}\n"
+                f"- Journal : {attente} alerte(s) en attente\n"
+                f"✅ Copie presse-papiers : OK"
             )
+            self.resultat_label.text = resume_whatsapp
+            Clipboard.copy(resume_whatsapp)
         except ValueError:
             self.resultat_label.text = "Erreur : verifiez les valeurs numeriques (tension, resistance, temp)."
 
