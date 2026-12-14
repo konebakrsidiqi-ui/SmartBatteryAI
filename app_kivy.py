@@ -1,4 +1,5 @@
 from kivy.app import App
+from kivy.graphics import Color, Rectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
@@ -7,6 +8,39 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
 from diagnostic import diagnostiquer_batterie, preparer_modele_soh
+
+
+COULEURS_ETAT = {
+    "Bon": (0.13, 0.55, 0.24, 1),
+    "A surveiller": (0.85, 0.50, 0.05, 1),
+    "Degrade": (0.80, 0.22, 0.12, 1),
+    "Critique": (0.65, 0.06, 0.06, 1),
+}
+
+
+class BadgeEtat(Label):
+    def __init__(self, **kwargs):
+        super().__init__(
+            text="Etat : En attente",
+            size_hint_y=None,
+            height=42,
+            bold=True,
+            color=(1, 1, 1, 1),
+            **kwargs,
+        )
+        with self.canvas.before:
+            self._bg_color = Color(0.28, 0.30, 0.35, 1)
+            self._bg_rect = Rectangle(pos=self.pos, size=self.size)
+
+        self.bind(pos=self._maj_rect, size=self._maj_rect)
+
+    def _maj_rect(self, *_args):
+        self._bg_rect.pos = self.pos
+        self._bg_rect.size = self.size
+
+    def definir_etat(self, etat):
+        self.text = f"Etat : {etat}"
+        self._bg_color.rgba = COULEURS_ETAT.get(etat, (0.28, 0.30, 0.35, 1))
 
 
 class SmartBatteryLayout(BoxLayout):
@@ -50,7 +84,7 @@ class SmartBatteryLayout(BoxLayout):
             self.inputs[cle] = saisie
             grille.add_widget(saisie)
 
-        scroll_champs = ScrollView(size_hint=(1, 0.58))
+        scroll_champs = ScrollView(size_hint=(1, 0.52))
         scroll_champs.add_widget(grille)
         self.add_widget(scroll_champs)
 
@@ -61,6 +95,9 @@ class SmartBatteryLayout(BoxLayout):
         )
         bouton.bind(on_press=self.lancer_diagnostic)
         self.add_widget(bouton)
+
+        self.badge_etat = BadgeEtat()
+        self.add_widget(self.badge_etat)
 
         self.resultat_label = Label(
             text="Resultat : renseigne les mesures puis appuie sur Diagnostiquer.",
@@ -73,7 +110,7 @@ class SmartBatteryLayout(BoxLayout):
             texture_size=lambda inst, val: setattr(inst, "height", max(80, val[1] + 16)),
         )
 
-        scroll_res = ScrollView(size_hint=(1, 0.32))
+        scroll_res = ScrollView(size_hint=(1, 0.30))
         scroll_res.add_widget(self.resultat_label)
         self.add_widget(scroll_res)
 
@@ -108,9 +145,10 @@ class SmartBatteryLayout(BoxLayout):
                 modele_soh=self.modele_soh,
             )
 
+            self.badge_etat.definir_etat(rapport["etat"])
             alertes_str = ", ".join(rapport["alertes"]) if rapport["alertes"] else "Aucune"
             self.resultat_label.text = (
-                f"Etat : {rapport['etat']} | RUL : {rapport['rul_cycles']} cycles\n"
+                f"RUL : {rapport['rul_cycles']} cycles\n"
                 f"SoH Physique : {rapport['soh_physique_pct']}% | "
                 f"SoH ML : {rapport['soh_ml_pct']}% "
                 f"(ecart : {rapport['ecart_soh_pct']}%)\n"
@@ -118,6 +156,7 @@ class SmartBatteryLayout(BoxLayout):
                 f"Recommandation : {rapport['recommandation']}"
             )
         except ValueError:
+            self.badge_etat.definir_etat("Erreur")
             self.resultat_label.text = (
                 "Erreur : verifie que les valeurs numeriques sont valides."
             )
