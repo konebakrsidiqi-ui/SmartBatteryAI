@@ -1,10 +1,14 @@
+import os
+import tempfile
 import unittest
 
 from diagnostic import (
+    charger_cas_csv,
     classifier_etat_soh,
     detecter_anomalies,
     diagnostiquer_batterie,
     preparer_modele_soh,
+    recommander_action,
 )
 
 
@@ -61,6 +65,34 @@ class TestDiagnosticBatterie(unittest.TestCase):
         )
         self.assertIn(rapport["etat"], {"Degrade", "Critique"})
         self.assertGreater(len(rapport["alertes"]), 0)
+
+    def test_recommandations_selon_etat_et_alertes(self):
+        self.assertIn("Remplacer", recommander_action("Critique", [], 200.0))
+        self.assertIn("Remplacer", recommander_action("Bon", [], 15.0))
+        self.assertIn(
+            "Reduire la charge",
+            recommander_action("Bon", ["Echauffement modere"], 500.0),
+        )
+        self.assertIn("Fonctionnement normal", recommander_action("Bon", [], 800.0))
+
+    def test_charger_cas_csv(self):
+        contenu_csv = (
+            "chimie,cycle,tension_v,resistance_mohm,temp_c,courant_a,"
+            "capacite_ah,capacite_nominale_ah,r_neuve_mohm\n"
+            "Lithium,150,13.2,6.5,28.0,10.0,45.5,50.0,6.0\n"
+            "Gel,300,12.1,15.0,36.0,14.0,72.0,100.0,8.5\n"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            chemin = os.path.join(tmpdir, "mesures_test.csv")
+            with open(chemin, "w", encoding="utf-8", newline="") as f:
+                f.write(contenu_csv)
+
+            cas = charger_cas_csv(chemin)
+            self.assertEqual(len(cas), 2)
+            self.assertEqual(cas[0][0], "Lithium")
+            self.assertEqual(cas[0][1], 150)
+            self.assertAlmostEqual(cas[0][2], 13.2)
+            self.assertEqual(cas[1][0], "Gel")
 
 
 if __name__ == "__main__":
