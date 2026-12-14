@@ -1,3 +1,4 @@
+import csv
 import sys
 
 from soh_model import estimer_rul, estimer_soh
@@ -169,17 +170,28 @@ def afficher_rapport(rapport):
     print()
 
 
+def demander_nombre(invite, defaut, type_nombre=float):
+    while True:
+        texte = input(f"{invite} [{defaut}]: ").strip().replace(",", ".")
+        if not texte:
+            return type_nombre(defaut)
+        try:
+            return type_nombre(texte)
+        except ValueError:
+            print("  Valeur invalide, reessaie avec un nombre.")
+
+
 def saisir_mesures_interactives():
     print("--- Saisie des mesures batterie ---")
     chimie = input("Chimie (Lithium / Gel / AGM / Plomb) [Lithium]: ").strip() or "Lithium"
-    cycle = int(input("Nombre de cycles [200]: ").strip() or "200")
-    tension_v = float(input("Tension (V) [12.6]: ").strip() or "12.6")
-    resistance_mohm = float(input("Resistance interne (mOhm) [10.0]: ").strip() or "10.0")
-    temp_c = float(input("Temperature (C) [30.0]: ").strip() or "30.0")
-    courant_a = float(input("Courant (A) [10.0]: ").strip() or "10.0")
-    capacite_ah = float(input("Capacite mesuree (Ah) [40.0]: ").strip() or "40.0")
-    capacite_nominale_ah = float(input("Capacite nominale (Ah) [50.0]: ").strip() or "50.0")
-    r_neuve_mohm = float(input("Resistance neuve reference (mOhm) [6.0]: ").strip() or "6.0")
+    cycle = demander_nombre("Nombre de cycles", 200, int)
+    tension_v = demander_nombre("Tension (V)", 12.6, float)
+    resistance_mohm = demander_nombre("Resistance interne (mOhm)", 10.0, float)
+    temp_c = demander_nombre("Temperature (C)", 30.0, float)
+    courant_a = demander_nombre("Courant (A)", 10.0, float)
+    capacite_ah = demander_nombre("Capacite mesuree (Ah)", 40.0, float)
+    capacite_nominale_ah = demander_nombre("Capacite nominale (Ah)", 50.0, float)
+    r_neuve_mohm = demander_nombre("Resistance neuve reference (mOhm)", 6.0, float)
     return (
         chimie,
         cycle,
@@ -191,6 +203,27 @@ def saisir_mesures_interactives():
         capacite_nominale_ah,
         r_neuve_mohm,
     )
+
+
+def charger_cas_csv(chemin_csv):
+    cas = []
+    with open(chemin_csv, mode="r", encoding="utf-8", newline="") as fichier:
+        lecteur = csv.DictReader(fichier)
+        for ligne in lecteur:
+            cas.append(
+                (
+                    ligne["chimie"].strip(),
+                    int(ligne["cycle"]),
+                    float(ligne["tension_v"]),
+                    float(ligne["resistance_mohm"]),
+                    float(ligne["temp_c"]),
+                    float(ligne["courant_a"]),
+                    float(ligne["capacite_ah"]),
+                    float(ligne["capacite_nominale_ah"]),
+                    float(ligne["r_neuve_mohm"]),
+                )
+            )
+    return cas
 
 
 def main():
@@ -214,10 +247,17 @@ def main():
         afficher_rapport(rapport)
         return
 
-    cas = [
-        ("Lithium", 240, 13.1, 7.5, 34.0, 12.0, 42.0, 50.0, 6.0),
-        ("Gel", 480, 11.8, 19.5, 42.0, 22.0, 56.0, 100.0, 8.5),
-    ]
+    if "--csv" in sys.argv:
+        index_csv = sys.argv.index("--csv")
+        if index_csv + 1 >= len(sys.argv):
+            print("Erreur : precise le chemin du fichier apres --csv")
+            return
+        cas = charger_cas_csv(sys.argv[index_csv + 1])
+    else:
+        cas = [
+            ("Lithium", 240, 13.1, 7.5, 34.0, 12.0, 42.0, 50.0, 6.0),
+            ("Gel", 480, 11.8, 19.5, 42.0, 22.0, 56.0, 100.0, 8.5),
+        ]
 
     for chimie, cyc, v, r, temp, i_a, cap, cap_nom, r_ref in cas:
         rapport = diagnostiquer_batterie(
