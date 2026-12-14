@@ -1,3 +1,5 @@
+import sys
+
 from soh_model import estimer_rul, estimer_soh
 from train_soh_ml import (
     calculer_stats_standardisation,
@@ -160,8 +162,57 @@ def diagnostiquer_batterie(
     }
 
 
+def afficher_rapport(rapport):
+    print("=== Diagnostic Batterie ===")
+    for cle, val in rapport.items():
+        print(f"  {cle}: {val}")
+    print()
+
+
+def saisir_mesures_interactives():
+    print("--- Saisie des mesures batterie ---")
+    chimie = input("Chimie (Lithium / Gel / AGM / Plomb) [Lithium]: ").strip() or "Lithium"
+    cycle = int(input("Nombre de cycles [200]: ").strip() or "200")
+    tension_v = float(input("Tension (V) [12.6]: ").strip() or "12.6")
+    resistance_mohm = float(input("Resistance interne (mOhm) [10.0]: ").strip() or "10.0")
+    temp_c = float(input("Temperature (C) [30.0]: ").strip() or "30.0")
+    courant_a = float(input("Courant (A) [10.0]: ").strip() or "10.0")
+    capacite_ah = float(input("Capacite mesuree (Ah) [40.0]: ").strip() or "40.0")
+    capacite_nominale_ah = float(input("Capacite nominale (Ah) [50.0]: ").strip() or "50.0")
+    r_neuve_mohm = float(input("Resistance neuve reference (mOhm) [6.0]: ").strip() or "6.0")
+    return (
+        chimie,
+        cycle,
+        tension_v,
+        resistance_mohm,
+        temp_c,
+        courant_a,
+        capacite_ah,
+        capacite_nominale_ah,
+        r_neuve_mohm,
+    )
+
+
 def main():
     modele_soh = preparer_modele_soh()
+
+    if "--interactif" in sys.argv:
+        mesures = saisir_mesures_interactives()
+        chimie, cyc, v, r, temp, i_a, cap, cap_nom, r_ref = mesures
+        rapport = diagnostiquer_batterie(
+            chimie=chimie,
+            cycle=cyc,
+            tension_v=v,
+            resistance_mohm=r,
+            temp_c=temp,
+            courant_a=i_a,
+            capacite_ah=cap,
+            capacite_nominale_ah=cap_nom,
+            r_neuve_mohm=r_ref,
+            modele_soh=modele_soh,
+        )
+        afficher_rapport(rapport)
+        return
 
     cas = [
         ("Lithium", 240, 13.1, 7.5, 34.0, 12.0, 42.0, 50.0, 6.0),
@@ -181,10 +232,7 @@ def main():
             r_neuve_mohm=r_ref,
             modele_soh=modele_soh,
         )
-        print("=== Diagnostic Batterie ===")
-        for cle, val in rapport.items():
-            print(f"  {cle}: {val}")
-        print()
+        afficher_rapport(rapport)
 
 
 if __name__ == "__main__":
