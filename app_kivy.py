@@ -1,5 +1,5 @@
 from kivy.app import App
-from kivy.graphics import Color, Rectangle
+from kivy.graphics import Color, Line, Point, Rectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
@@ -23,7 +23,7 @@ class BadgeEtat(Label):
         super().__init__(
             text="Etat : En attente",
             size_hint_y=None,
-            height=42,
+            height=40,
             bold=True,
             color=(1, 1, 1, 1),
             **kwargs,
@@ -43,21 +43,198 @@ class BadgeEtat(Label):
         self._bg_color.rgba = COULEURS_ETAT.get(etat, (0.28, 0.30, 0.35, 1))
 
 
+class CourbeSoH(BoxLayout):
+    def __init__(self, **kwargs):
+        super().__init__(
+            orientation="vertical",
+            size_hint_y=None,
+            height=195,
+            **kwargs,
+        )
+        self.titre = Label(
+            text="Courbe SoH (%) selon les cycles (historique + projection RUL)",
+            size_hint_y=None,
+            height=24,
+            font_size="12sp",
+        )
+        self.add_widget(self.titre)
+
+        self.zone_trace = BoxLayout(size_hint=(1, 1))
+        self.add_widget(self.zone_trace)
+
+        lbl_soh_100 = Label(text="100%", font_size="10sp", size_hint=(None, None), size=(42, 16))
+        self.lbl_soh_70 = Label(
+            text="70%",
+            font_size="10sp",
+            size_hint=(None, None),
+            size=(42, 16),
+            color=(0.95, 0.65, 0.15, 1),
+        )
+        self.lbl_soh_0 = Label(text="0%", font_size="10sp", size_hint=(None, None), size=(42, 16))
+
+        self.lbl_cyc_0 = Label(text="0", font_size="10sp", size_hint=(None, None), size=(55, 16))
+        self.lbl_cyc_act = Label(
+            text="",
+            font_size="10sp",
+            size_hint=(None, None),
+            size=(70, 16),
+            color=(0.25, 0.85, 0.50, 1),
+        )
+        self.lbl_cyc_fin = Label(
+            text="",
+            font_size="10sp",
+            size_hint=(None, None),
+            size=(70, 16),
+            color=(0.95, 0.65, 0.15, 1),
+        )
+
+        for lbl in (
+            lbl_soh_100,
+            self.lbl_soh_70,
+            self.lbl_soh_0,
+            self.lbl_cyc_0,
+            self.lbl_cyc_act,
+            self.lbl_cyc_fin,
+        ):
+            self.zone_trace.add_widget(lbl)
+
+        self.lbl_soh_100 = lbl_soh_100
+
+        with self.zone_trace.canvas.before:
+            Color(0.10, 0.12, 0.15, 1)
+            self._fond = Rectangle(pos=self.zone_trace.pos, size=self.zone_trace.size)
+
+            Color(0.38, 0.42, 0.48, 1)
+            self._cadre = Line(rectangle=(0, 0, 1, 1), width=1.1)
+
+            Color(0.75, 0.55, 0.15, 0.45)
+            self._ligne_seuil_70 = Line(points=[], width=1.0)
+
+            Color(0.55, 0.60, 0.68, 1)
+            self._graduations = Line(points=[], width=1.1)
+
+            Color(0.20, 0.85, 0.45, 1)
+            self._ligne_actuelle = Line(points=[], width=2.2)
+
+            Color(0.95, 0.65, 0.15, 1)
+            self._ligne_future = Line(points=[], width=2.0)
+
+            Color(1.0, 0.90, 0.30, 1)
+            self._marqueurs = Point(points=[], pointsize=4.5)
+
+        self.zone_trace.bind(pos=self._redessiner, size=self._redessiner)
+
+    def mettre_a_jour_courbe(self, cycle_actuel, soh_actuel, rul_cycles):
+        cycle_actuel = max(0.0, float(cycle_actuel))
+        soh_actuel = max(0.0, min(100.0, float(soh_actuel)))
+        rul_cycles = max(0.0, float(rul_cycles))
+
+        cycle_fin = max(cycle_actuel + rul_cycles, cycle_actuel + 1.0, 10.0)
+        if rul_cycles > 0 and soh_actuel > 70.0:
+            soh_fin = 70.0
+        else:
+            soh_fin = max(0.0, soh_actuel - min(20.0, soh_actuel * 0.25))
+
+        self._donnees = {
+            "cycle_actuel": cycle_actuel,
+            "soh_actuel": soh_actuel,
+            "cycle_fin": cycle_fin,
+            "soh_fin": soh_fin,
+        }
+        self.lbl_cyc_act.text = f"c={int(cycle_actuel)}"
+        self.lbl_cyc_fin.text = f"fin={int(cycle_fin)}"
+        self.titre.text = (
+            f"SoH actuel : {soh_actuel:.1f}% (cycle {int(cycle_actuel)})  |  "
+            f"RUL : +{int(rul_cycles)} cycles -> Fin estimee : cycle {int(cycle_fin)}"
+        )
+        self._redessiner()
+
+    def _redessiner(self, *_args):
+        x0, y0 = self.zone_trace.pos
+        w, h = self.zone_trace.size
+        self._fond.pos = (x0, y0)
+        self._fond.size = (w, h)
+
+        marge_gauche = 46
+        marge_droite = 16
+        marge_bas = 24
+        marge_haut = 12
+
+        gx = x0 + marge_gauche
+        gy = y0 + marge_bas
+        gw = max(20, w - marge_gauche - marge_droite)
+        gh = max(20, h - marge_bas - marge_haut)
+
+        self._cadre.rectangle = (gx, gy, gw, gh)
+
+        self.lbl_soh_100.pos = (x0 + 2, gy + gh - 8)
+        self.lbl_soh_70.pos = (x0 + 2, gy + 0.70 * gh - 8)
+        self.lbl_soh_0.pos = (x0 + 2, gy - 8)
+
+        y70 = gy + 0.70 * gh
+        self._ligne_seuil_70.points = [gx, y70, gx + gw, y70]
+
+        ticks = [
+            gx - 4, gy, gx, gy,
+            gx - 4, y70, gx, y70,
+            gx - 4, gy + gh, gx, gy + gh,
+            gx, gy - 4, gx, gy,
+            gx + gw, gy - 4, gx + gw, gy,
+        ]
+        self.lbl_cyc_0.pos = (gx - 4, y0 + 2)
+        self.lbl_cyc_fin.pos = (gx + gw - 45, y0 + 2)
+
+        if not hasattr(self, "_donnees") or gw <= 20 or gh <= 20:
+            self.lbl_cyc_act.text = ""
+            self._graduations.points = ticks
+            self._ligne_actuelle.points = []
+            self._ligne_future.points = []
+            self._marqueurs.points = []
+            return
+
+        c_act = self._donnees["cycle_actuel"]
+        s_act = self._donnees["soh_actuel"]
+        c_fin = self._donnees["cycle_fin"]
+        s_fin = self._donnees["soh_fin"]
+
+        def vers_ecran(cycle, soh):
+            px = gx + (max(0.0, min(1.0, cycle / c_fin))) * gw
+            py = gy + (max(0.0, min(100.0, soh)) / 100.0) * gh
+            return [px, py]
+
+        p_debut = vers_ecran(0.0, 100.0)
+        p_actuel = vers_ecran(c_act, s_act)
+        p_fin = vers_ecran(c_fin, s_fin)
+
+        px_act = p_actuel[0]
+        ticks += [px_act, gy - 4, px_act, gy]
+        self._graduations.points = ticks
+        self.lbl_cyc_act.pos = (max(gx + 10, min(gx + gw - 70, px_act - 20)), y0 + 2)
+
+        if c_act > 0:
+            self._ligne_actuelle.points = p_debut + p_actuel
+        else:
+            self._ligne_actuelle.points = [p_debut[0], p_debut[1], p_debut[0] + 4, p_debut[1]]
+
+        self._ligne_future.points = p_actuel + p_fin
+        self._marqueurs.points = p_actuel + p_fin
+
+
 class SmartBatteryLayout(BoxLayout):
     def __init__(self, modele_soh, **kwargs):
-        super().__init__(orientation="vertical", padding=12, spacing=10, **kwargs)
+        super().__init__(orientation="vertical", padding=10, spacing=8, **kwargs)
         self.modele_soh = modele_soh
 
         self.add_widget(
             Label(
-                text="SmartBatteryAI — Diagnostic Batterie",
+                text="SmartBatteryAI — Diagnostic & Trajectoire Batterie",
                 size_hint_y=None,
-                height=40,
+                height=36,
                 bold=True,
             )
         )
 
-        grille = GridLayout(cols=2, spacing=8, size_hint_y=None)
+        grille = GridLayout(cols=2, spacing=6, size_hint_y=None)
         grille.bind(minimum_height=grille.setter("height"))
 
         champs_defaut = [
@@ -74,30 +251,33 @@ class SmartBatteryLayout(BoxLayout):
 
         self.inputs = {}
         for cle, libelle, val_defaut in champs_defaut:
-            grille.add_widget(Label(text=libelle, size_hint_y=None, height=36))
+            grille.add_widget(Label(text=libelle, size_hint_y=None, height=34))
             saisie = TextInput(
                 text=val_defaut,
                 multiline=False,
                 size_hint_y=None,
-                height=36,
+                height=34,
             )
             self.inputs[cle] = saisie
             grille.add_widget(saisie)
 
-        scroll_champs = ScrollView(size_hint=(1, 0.52))
+        scroll_champs = ScrollView(size_hint=(1, 0.36))
         scroll_champs.add_widget(grille)
         self.add_widget(scroll_champs)
 
         bouton = Button(
             text="Diagnostiquer",
             size_hint_y=None,
-            height=44,
+            height=42,
         )
         bouton.bind(on_press=self.lancer_diagnostic)
         self.add_widget(bouton)
 
         self.badge_etat = BadgeEtat()
         self.add_widget(self.badge_etat)
+
+        self.courbe_soh = CourbeSoH()
+        self.add_widget(self.courbe_soh)
 
         self.resultat_label = Label(
             text="Resultat : renseigne les mesures puis appuie sur Diagnostiquer.",
@@ -107,10 +287,10 @@ class SmartBatteryLayout(BoxLayout):
         )
         self.resultat_label.bind(
             size=lambda inst, val: setattr(inst, "text_size", (val[0], None)),
-            texture_size=lambda inst, val: setattr(inst, "height", max(80, val[1] + 16)),
+            texture_size=lambda inst, val: setattr(inst, "height", max(70, val[1] + 12)),
         )
 
-        scroll_res = ScrollView(size_hint=(1, 0.30))
+        scroll_res = ScrollView(size_hint=(1, 0.24))
         scroll_res.add_widget(self.resultat_label)
         self.add_widget(scroll_res)
 
@@ -146,6 +326,13 @@ class SmartBatteryLayout(BoxLayout):
             )
 
             self.badge_etat.definir_etat(rapport["etat"])
+            soh_ref = rapport.get("soh_ml_pct", rapport.get("soh_physique_pct", 80.0))
+            self.courbe_soh.mettre_a_jour_courbe(
+                cycle_actuel=cycle,
+                soh_actuel=soh_ref,
+                rul_cycles=rapport.get("rul_cycles", 0),
+            )
+
             alertes_str = ", ".join(rapport["alertes"]) if rapport["alertes"] else "Aucune"
             self.resultat_label.text = (
                 f"RUL : {rapport['rul_cycles']} cycles\n"
