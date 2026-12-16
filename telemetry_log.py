@@ -111,3 +111,61 @@ def synchroniser_alertes(endpoint_url="", log_file=LOG_PATH, simuler_sans_url=Tr
         msg = f"Synchronisation terminee : {envoyees} envoyee(s), {restant} en attente"
 
     return envoyees, restant, msg
+
+
+def lire_historique_batterie(battery_id: str, log_file=LOG_PATH) -> list[dict]:
+    path = Path(log_file)
+    if not path.exists() or not battery_id:
+        return []
+    historique = []
+    for item in _charger_lignes_jsonl(path):
+        bid = item.get("battery_id") or item.get("id_batterie")
+        if str(bid).strip() == str(battery_id).strip() and item.get("timestamp_utc"):
+            historique.append(item)
+    historique.sort(key=lambda x: str(x.get("timestamp_utc", "")))
+    return historique
+
+
+def estimer_jours_restants(historique: list[dict], soh_seuil: float = 70.0) -> str:
+    if len(historique) < 2:
+        return "Donnees insuffisantes (au moins 2 releves)"
+
+    p1, p2 = historique[-2], historique[-1]
+    t1 = datetime.fromisoformat(str(p1["timestamp_utc"]).replace("Z", "+00:00"))
+    t2 = datetime.fromisoformat(str(p2["timestamp_utc"]).replace("Z", "+00:00"))
+    dt_jours = (t2 - t1).total_seconds() / 86400.0
+
+    soh1 = p1.get("soh_pct", p1.get("soh_ml_pct", p1.get("soh_physique_pct")))
+    soh2 = p2.get("soh_pct", p2.get("soh_ml_pct", p2.get("soh_physique_pct")))
+    if dt_jours <= 0 or soh1 is None or soh2 is None:
+        return "Intervalle ou SoH non exploitable"
+
+    pente = (float(soh2) - float(soh1)) / dt_jours
+    if pente >= 0:
+        return "Pas de baisse detectee sur cet intervalle"
+
+    marge = float(soh2) - soh_seuil
+    if marge <= 0:
+        return f"Seuil {soh_seuil}% deja atteint"
+
+    jours = int(round(marge / abs(pente)))
+    return f"~{jours} j estimes vers {soh_seuil}% (tendance indicative)"
+
+
+def formater_recu(diagnostic: dict, tendance: str = "") -> str:
+    lignes = [
+        "=== RECU DIAGNOSTIC SMARTBATTERYAI ===",
+        f"Batterie   : {diagnostic.get('battery_id', 'N/A')}",
+        f"Date (UTC) : {diagnostic.get('timestamp_utc', 'N/A')}",
+        f"Chimie     : {diagnostic.get('chimie', 'N/A')}",
+        f"Tension    : {diagnostic.get('tension_v', 'N/A')} V",
+        f"Resistance : {diagnostic.get('resistance_mohm', 'N/A')} mOhm",
+        f"Temperature: {diagnostic.get('temp_c', 'N/A')} C",
+        f"SoH        : {diagnostic.get('soh_pct', 'N/A')} %",
+        f"RUL        : {diagnostic.get('rul_cycles', 'N/A')} cycles",
+        f"Etat / Al. : {diagnostic.get('etat', 'N/A')} | {diagnostic.get('alerte', 'Aucune')}",
+    ]
+    if tendance:
+        lignes.append(f"Tendance   : {tendance}")
+    lignes.append("=====================================")
+    return "\n".join(lignes)

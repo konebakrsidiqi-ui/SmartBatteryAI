@@ -290,7 +290,7 @@ class SmartBatteryLayout(BoxLayout):
             texture_size=lambda inst, val: setattr(inst, "height", max(70, val[1] + 12)),
         )
 
-        scroll_res = ScrollView(size_hint=(1, 0.24))
+        scroll_res = ScrollView(size_hint=(1, 0.32))
         scroll_res.add_widget(self.resultat_label)
         self.add_widget(scroll_res)
 
@@ -342,6 +342,26 @@ class SmartBatteryLayout(BoxLayout):
                 f"Alertes : {alertes_str}\n"
                 f"Recommandation : {rapport['recommandation']}"
             )
+            try:
+                from telemetry_log import lire_historique_batterie, estimer_jours_restants, formater_recu
+                bid = rapport.get("battery_id") or rapport.get("id_batterie") or "BAT-001"
+                hist = lire_historique_batterie(str(bid))
+                tendance = estimer_jours_restants(hist)
+                recu_data = {
+                    "battery_id": bid,
+                    "timestamp_utc": rapport.get("timestamp_utc", "Maintenant"),
+                    "chimie": chimie,
+                    "tension_v": tension_v,
+                    "resistance_mohm": resistance_mohm,
+                    "temp_c": temp_c,
+                    "soh_pct": soh_ref,
+                    "rul_cycles": rapport.get("rul_cycles", "N/A"),
+                    "etat": rapport.get("etat", "N/A"),
+                    "alerte": alertes_str,
+                }
+                self.resultat_label.text = formater_recu(recu_data, tendance) + "\n\n" + self.resultat_label.text
+            except Exception as e:
+                self.resultat_label.text += f"\n(Recu non affiche : {e})"
         except ValueError:
             self.badge_etat.definir_etat("Erreur")
             self.resultat_label.text = (
