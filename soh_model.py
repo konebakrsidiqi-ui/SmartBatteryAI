@@ -1,225 +1,248 @@
-def detecter_chimie(tension_v, resistance_mohm, temp_c=25.0):
-    """
-    Estime la chimie probable d'une batterie (profils indicatifs a calibrer sur terrain)
-    et retourne (chimie, confiance_pct, remarque).
-    """
-    if tension_v <= 0 or resistance_mohm <= 0:
-        return "Invalide", 0.0, "Mesures hors plage physique"
+from __future__ import annotations
 
-    # Profil indicatif pack Lithium / LiFePO4 (ex. ~12.8V - 13.6V au repos)
+import math
+from typing import Any
+
+
+BASE_CHIMIE: dict[str, dict[str, float]] = {
+    "lithium": {
+        "c_ref": 100.0,
+        "r0": 6.0,
+        "k": 0.008,
+        "p": 1.10,
+        "alpha_t": 0.010,
+        "gamma": 0.50,
+        "n_max": 1500.0,
+    },
+    "gel": {
+        "c_ref": 100.0,
+        "r0": 8.5,
+        "k": 0.012,
+        "p": 1.15,
+        "alpha_t": 0.015,
+        "gamma": 0.50,
+        "n_max": 800.0,
+    },
+    "agm": {
+        "c_ref": 100.0,
+        "r0": 7.5,
+        "k": 0.011,
+        "p": 1.12,
+        "alpha_t": 0.012,
+        "gamma": 0.50,
+        "n_max": 700.0,
+    },
+    "plomb": {
+        "c_ref": 100.0,
+        "r0": 10.0,
+        "k": 0.015,
+        "p": 1.20,
+        "alpha_t": 0.018,
+        "gamma": 0.50,
+        "n_max": 500.0,
+    },
+}
+
+
+def _facteur_temperature(temperature_c: float, alpha_t: float, t_ref_c: float = 25.0) -> float:
+    """Facteur thermique f_T positif, borné pour éviter tout comportement instable."""
+    facteur = 1.0 + alpha_t * (temperature_c - t_ref_c)
+    return max(facteur, 0.1)
+
+
+def _evaluer_diagnostic(n_est: float, n_max: float, delta_r_mohm: float) -> tuple[float, str, str]:
+    """Calcule soh_pct (0 à 100 %), statut et recommandation terrain."""
+    if n_max <= 0.0:
+        soh_pct = 100.0
+    else:
+        soh_pct = max(0.0, min(100.0, 100.0 * (1.0 - (n_est / n_max))))
+
+    if delta_r_mohm <= 0.0 or soh_pct >= 90.0:
+        statut = "Bon / Faible hausse de résistance"
+        recommandation = "Utilisation normale ; conserver un suivi périodique."
+    elif soh_pct >= 65.0:
+        statut = "Usure modérée"
+        recommandation = "Surveiller l'évolution de R_int et la température en charge."
+    elif soh_pct >= 40.0:
+        statut = "Usure avancée / À surveiller"
+        recommandation = "Contrôle approfondi recommandé (capacité réelle / désulfatation ou équilibrage)."
+    else:
+        statut = "Fin de vie probable"
+        recommandation = "Remplacement ou reconditionnement à envisager."
+
+    return round(soh_pct, 1), statut, recommandation
+
+
+def detecter_chimie(
+    tension_v: float,
+    resistance_mohm: float,
+    temp_c: float = 25.0,
+) -> dict[str, Any]:
+    """
+    Estime la chimie probable d'une batterie à partir de la tension et de la résistance
+    (profils indicatifs à calibrer sur mesures réelles).
+    """
+    if tension_v <= 0.0 or resistance_mohm <= 0.0:
+        return {
+            "chimie_detectee": "indeterminee",
+            "confiance": 0.0,
+            "remarque": "Mesures hors plage physique (tension ou résistance <= 0).",
+            "temp_c": temp_c,
+        }
+
+    # Profil indicatif pack Lithium / LiFePO4 (plage indicative ~12.8V - 14.6V)
     if 12.8 <= tension_v <= 14.6 and resistance_mohm <= 25.0:
         confiance = 80.0 if resistance_mohm <= 15.0 else 65.0
-        return "Lithium", confiance, "Tension haute et resistance faible"
+        return {
+            "chimie_detectee": "lithium",
+            "confiance": confiance,
+            "remarque": "Tension élevée et résistance relativement faible (profil lithium indicatif).",
+            "temp_c": temp_c,
+        }
 
-    # Profil indicatif Gel 12V (resistance souvent un peu plus elevee que AGM a capacite egale)
+    # Profil indicatif Gel 12V
     if 11.5 <= tension_v <= 13.0 and resistance_mohm > 12.0:
         confiance = 75.0 if 12.0 <= tension_v <= 12.9 else 60.0
-        return "Gel", confiance, "Plage tension 12V avec resistance moderee/elevee"
+        return {
+            "chimie_detectee": "gel",
+            "confiance": confiance,
+            "remarque": "Plage tension 12V avec résistance modérée/élevée (profil gel indicatif).",
+            "temp_c": temp_c,
+        }
 
     # Profil indicatif AGM / Plomb 12V
     if 11.5 <= tension_v <= 13.0 and resistance_mohm <= 12.0:
-        confiance = 75.0 if 12.0 <= tension_v <= 12.8 else 60.0
-        return "AGM / Plomb", confiance, "Plage tension 12V avec resistance faible"
-
-    return "Indeterminee", 40.0, "Mesures ambigues : verifier la tension nominale ou faire un test de charge"
-
-
-def r_reference_par_chimie(chimie):
-    references = {
-        "Lithium": 6.0,
-        "AGM / Plomb": 5.0,
-        "Gel": 8.0,
-        "Indeterminee": 6.0,
-    }
-    return references.get(chimie, 6.0)
-
-
-def estimer_soh(
-    tension_v,
-    resistance_mohm,
-    r_neuve_mohm=None,
-    temp_c=25.0,
-    capacite_ah=None,
-    capacite_nominale_ah=None,
-    chimie=None,
-):
-    """
-    Estime le State of Health (SoH en %) a partir de la resistance interne,
-    de la temperature et, si disponibles, de la capacite mesuree / nominale.
-    """
-    if tension_v <= 0 or resistance_mohm <= 0:
-        return 0.0
-
-    chimie_active = chimie or detecter_chimie(tension_v, resistance_mohm, temp_c)[0]
-    r_ref = r_neuve_mohm if (r_neuve_mohm is not None and r_neuve_mohm > 0) else r_reference_par_chimie(chimie_active)
-
-    # Compensation thermique legere autour de 25 C
-    facteur_temp = 1.0 + 0.004 * (25.0 - temp_c)
-    facteur_temp = max(0.75, min(1.25, facteur_temp))
-    r_corrigee = resistance_mohm * facteur_temp
-
-    # Modele de degradation par resistance interne
-    ratio_r = r_ref / r_corrigee
-    soh_resistance = 100.0 * (ratio_r ** 0.65)
-    soh_resistance = max(0.0, min(100.0, soh_resistance))
-
-    # Si capacite mesuree et capacite nominale sont fournies, fusion ponderee
-    if (
-        capacite_ah is not None
-        and capacite_nominale_ah is not None
-        and capacite_ah > 0
-        and capacite_nominale_ah > 0
-    ):
-        soh_capacite = 100.0 * (capacite_ah / capacite_nominale_ah)
-        soh_capacite = max(0.0, min(100.0, soh_capacite))
-        soh_final = 0.6 * soh_capacite + 0.4 * soh_resistance
-    else:
-        soh_final = soh_resistance
-
-    return round(max(0.0, min(100.0, soh_final)), 1)
-
-
-def estimer_rul(
-    soh_pct,
-    chimie="Indeterminee",
-    temp_c=25.0,
-    cycles=None,
-    courant_a=None,
-    seuil_fin_vie_pct=60.0,
-):
-    """
-    Estime la duree de vie restante (RUL) en cycles et en mois estimes
-    au-dessus d'un seuil de fin de vie (par defaut 60% de SoH).
-    Retourne (rul_cycles, rul_mois_estimes).
-    """
-    if soh_pct <= seuil_fin_vie_pct:
-        return 0, 0.0
-
-    cycles_nominaux = {
-        "Lithium": 1500.0,
-        "Gel": 600.0,
-        "AGM / Plomb": 500.0,
-        "Indeterminee": 700.0,
-    }.get(chimie, 700.0)
-
-    # Marge utile entre le SoH actuel et le seuil de fin de vie (sur une plage utile de 40 pts : 100% -> 60%)
-    marge_utile = (soh_pct - seuil_fin_vie_pct) / max(1.0, (100.0 - seuil_fin_vie_pct))
-    marge_utile = max(0.0, min(1.0, marge_utile))
-
-    # Penalite thermique au-dela de 25 C
-    facteur_thermique = 1.0
-    if temp_c > 25.0:
-        facteur_thermique = max(0.45, 1.0 - 0.015 * (temp_c - 25.0))
-
-    # Penalite optionnelle si courant eleve (en valeur absolue)
-    facteur_courant = 1.0
-    if courant_a is not None:
-        i_abs = abs(courant_a)
-        if i_abs > 10.0:
-            facteur_courant = max(0.65, 1.0 - 0.01 * (i_abs - 10.0))
-
-    rul_estime_cycles = cycles_nominaux * marge_utile * facteur_thermique * facteur_courant
-
-    # Ajustement si un compteur de cycles est fourni et depasse la part deja consommee
-    if cycles is not None and cycles >= 0:
-        cycles_consommes_theoriques = cycles_nominaux * (1.0 - marge_utile)
-        if cycles > cycles_consommes_theoriques:
-            depassement = cycles - cycles_consommes_theoriques
-            rul_estime_cycles = max(0.0, rul_estime_cycles - 0.5 * depassement)
-
-    rul_cycles = int(round(max(0.0, rul_estime_cycles)))
-    # Hypothese conservative d'environ 20 cycles complets / equivalents par mois
-    rul_mois = round(rul_cycles / 20.0, 1)
-    return rul_cycles, rul_mois
-
-
-def evaluer_batterie(
-    tension_v,
-    resistance_mohm,
-    r_neuve_mohm=None,
-    temp_c=25.0,
-    battery_id="BAT-001",
-    courant_a=None,
-    capacite_ah=None,
-    capacite_nominale_ah=None,
-    cycles=None,
-):
-    """
-    Produit le diagnostic complet pour l'interface et l'export.
-    """
-    chimie, confiance, remarque = detecter_chimie(tension_v, resistance_mohm, temp_c)
-    soh = estimer_soh(
-        tension_v,
-        resistance_mohm,
-        r_neuve_mohm=r_neuve_mohm,
-        temp_c=temp_c,
-        capacite_ah=capacite_ah,
-        capacite_nominale_ah=capacite_nominale_ah,
-        chimie=chimie,
-    )
-
-    if tension_v <= 0 or resistance_mohm <= 0:
-        etat = "Invalide"
-        alerte = "Mesure hors plage"
-        action = "Verifier capteurs et connexions"
-        recuperable = "Non"
-        motif_recuperation = "Donnees invalides"
-        rul_cycles, rul_mois = 0, 0.0
-    elif chimie == "Lithium":
-        if soh >= 80.0 and tension_v >= 12.8:
-            etat = "Bon"
-            alerte = "Aucune"
-            action = "Service normal"
-            recuperable = "Non requis"
-            motif_recuperation = "Pack lithium sain"
-        elif soh >= 50.0 and tension_v >= 11.5:
-            etat = "A surveiller"
-            alerte = "Degradation moderee"
-            action = "Verifier BMS / equilibrage"
-            recuperable = "A verifier"
-            motif_recuperation = "Verifier BMS/cellules"
-        else:
-            etat = "Critique"
-            alerte = "Tension basse ou resistance elevee"
-            action = "Verifier BMS / cellules"
-            recuperable = "Non"
-            motif_recuperation = "Tension basse ou resistance elevee"
-        rul_cycles, rul_mois = estimer_rul(soh, chimie=chimie, temp_c=temp_c, cycles=cycles, courant_a=courant_a)
-    else:
-        if soh >= 80.0 and tension_v >= 12.2:
-            etat = "Bon"
-            alerte = "Aucune"
-            action = "Service normal"
-            recuperable = "Non requis"
-            motif_recuperation = "Batterie saine"
-        elif soh >= 50.0 and tension_v >= 11.5:
-            etat = "A surveiller"
-            alerte = "Degradation moderee"
-            action = "Charge / desulfatation legere"
-            recuperable = "Recuperable"
-            motif_recuperation = "Desulfatation / charge possible"
-        else:
-            etat = "Critique"
-            alerte = "SoH faible / tension basse"
-            action = "Tester desulfatation ou remplacement"
-            recuperable = "Recuperable" if tension_v >= 10.5 else "Non recuperable"
-            motif_recuperation = "Desulfatation / charge possible" if tension_v >= 10.5 else "Batterie trop faible ou cellule HS"
-        rul_cycles, rul_mois = estimer_rul(soh, chimie=chimie, temp_c=temp_c, cycles=cycles, courant_a=courant_a)
-
-    if courant_a is not None and abs(courant_a) > 30.0 and etat != "Invalide":
-        remarque = f"{remarque} | Courant eleve ({courant_a} A)"
+        confiance = 75.0 if 12.2 <= tension_v <= 12.8 else 60.0
+        return {
+            "chimie_detectee": "agm",
+            "confiance": confiance,
+            "remarque": "Plage tension 12V avec résistance faible (profil AGM/plomb indicatif).",
+            "temp_c": temp_c,
+        }
 
     return {
-        "battery_id": battery_id,
-        "chimie": chimie,
-        "confidence_pct": confiance,
-        "soh_pct": soh,
-        "etat": etat,
-        "alerte": alerte,
-        "action": action,
-        "recuperable": recuperable,
-        "motif_recuperation": motif_recuperation,
-        "remarque": remarque,
-        "rul_cycles": rul_cycles,
-        "rul_mois_estimes": rul_mois,
+        "chimie_detectee": "indeterminee",
+        "confiance": 40.0,
+        "remarque": "Mesures ambiguës : préciser la chimie manuellement ou vérifier la tension à vide/charge.",
+        "temp_c": temp_c,
     }
+
+
+def estimer_cycles(
+    r_int_mohm: float,
+    temperature_c: float,
+    chimie: str,
+    capacite_ah: float | None = None,
+    r0_propre_mohm: float | None = None,
+    t_ref_c: float = 25.0,
+) -> dict[str, Any]:
+    """
+    Estime le nombre de cycles N_est et le SoH (%) à partir de R_int, T, la chimie,
+    et optionnellement C_nom et R0_propre.
+    """
+    cle_chimie = chimie.strip().lower()
+    if cle_chimie not in BASE_CHIMIE:
+        disponibles = ", ".join(sorted(BASE_CHIMIE.keys()))
+        raise ValueError(f"Chimie inconnue '{chimie}'. Choisir parmi : {disponibles}")
+
+    if r_int_mohm < 0.0:
+        raise ValueError("La résistance interne r_int_mohm doit être positive ou nulle.")
+    if capacite_ah is not None and capacite_ah <= 0.0:
+        raise ValueError("La capacité nominale capacite_ah doit être strictement positive.")
+    if r0_propre_mohm is not None and r0_propre_mohm <= 0.0:
+        raise ValueError("La résistance initiale r0_propre_mohm doit être strictement positive.")
+
+    params = BASE_CHIMIE[cle_chimie]
+    c_ref = params["c_ref"]
+    r0_base = params["r0"]
+    k_base = params["k"]
+    p = params["p"]
+    alpha_t = params["alpha_t"]
+    gamma = params["gamma"]
+    n_max = params["n_max"]
+
+    notes: list[str] = []
+
+    if capacite_ah is not None:
+        ratio_cap = c_ref / capacite_ah
+        echelle = ratio_cap ** gamma
+    else:
+        ratio_cap = 1.0
+        echelle = 1.0
+        notes.append("capacite_ah non fournie : ratio de capacité fixé à 1.0 (référence C_ref).")
+
+    r0_ajuste = r0_base * echelle
+    k_eff = k_base * echelle
+
+    if r0_propre_mohm is not None:
+        r0_eff = r0_propre_mohm
+        source_r0 = "r0_propre"
+    else:
+        r0_eff = r0_ajuste
+        source_r0 = "r0_ajuste"
+
+    delta_r = max(r_int_mohm - r0_eff, 0.0)
+    f_t = _facteur_temperature(temperature_c, alpha_t=alpha_t, t_ref_c=t_ref_c)
+
+    denominateur = k_eff * f_t
+    if delta_r == 0.0 or denominateur <= 0.0:
+        n_est = 0.0
+    else:
+        n_est = (delta_r / denominateur) ** (1.0 / p)
+        if not math.isfinite(n_est):
+            n_est = 0.0
+
+    n_est_arrondi = round(n_est, 1)
+    soh_pct, statut, recommandation = _evaluer_diagnostic(n_est_arrondi, n_max, delta_r)
+
+    return {
+        "chimie": cle_chimie,
+        "n_est": n_est_arrondi,
+        "n_max_ref": n_max,
+        "soh_pct": soh_pct,
+        "r0_eff_mohm": round(r0_eff, 4),
+        "r0_ajuste_mohm": round(r0_ajuste, 4),
+        "source_r0": source_r0,
+        "delta_r_mohm": round(delta_r, 4),
+        "facteur_t": round(f_t, 4),
+        "k_eff": round(k_eff, 6),
+        "ratio_capacite": round(ratio_cap, 4),
+        "statut": statut,
+        "recommandation": recommandation,
+        "notes": notes,
+    }
+
+
+def diagnostiquer_batterie(
+    r_int_mohm: float,
+    temperature_c: float,
+    tension_v: float | None = None,
+    chimie: str | None = None,
+    capacite_ah: float | None = None,
+    r0_propre_mohm: float | None = None,
+) -> dict[str, Any]:
+    """
+    Point d'entrée unique : utilise la chimie fournie ou tente de la détecter
+    si `tension_v` est fournie, puis exécute `estimer_cycles`.
+    """
+    detection: dict[str, Any] | None = None
+    chimie_retenue = chimie.strip().lower() if chimie else None
+
+    if not chimie_retenue:
+        if tension_v is None:
+            raise ValueError("Fournir `chimie` ou `tension_v` pour lancer le diagnostic.")
+        detection = detecter_chimie(tension_v=tension_v, resistance_mohm=r_int_mohm, temp_c=temperature_c)
+        if detection["chimie_detectee"] == "indeterminee":
+            raise ValueError(f"Chimie indéterminée : {detection['remarque']}")
+        chimie_retenue = detection["chimie_detectee"]
+
+    diagnostic = estimer_cycles(
+        r_int_mohm=r_int_mohm,
+        temperature_c=temperature_c,
+        chimie=chimie_retenue,
+        capacite_ah=capacite_ah,
+        r0_propre_mohm=r0_propre_mohm,
+    )
+    if detection is not None:
+        diagnostic["detection_chimie"] = detection
+    return diagnostic
