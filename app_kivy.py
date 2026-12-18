@@ -413,4 +413,20 @@ def action_exporter_rapport(dernier_diagnostic: dict, id_batterie: str = "BAT-01
     nom_base = f"rapport_{id_batterie.strip() or 'batterie'}"
     chemin_json = exporter_json(dernier_diagnostic, f"{nom_base}.json")
     chemin_csv = exporter_csv(dernier_diagnostic, "historique_batteries.csv")
+    if '_log_diagnostic_telemetrie' in globals():
+        _log_diagnostic_telemetrie(dernier_diagnostic, rapport=dernier_diagnostic, battery_id=id_batterie)
     return f"Export OK :\n- {chemin_json}\n- {chemin_csv}"
+
+# --- HOOK TELEMETRIE APP_KIVY ---
+try:
+    from telemetry_log import enregistrer_telemetrie as _enregistrer_telemetrie
+except Exception:
+    _enregistrer_telemetrie = None
+
+def _log_diagnostic_telemetrie(payload, rapport=None, battery_id="BAT-01"):
+    if _enregistrer_telemetrie is None:
+        return
+    try:
+        _enregistrer_telemetrie(mesures=payload, rapport=rapport, battery_id=battery_id)
+    except Exception:
+        pass
