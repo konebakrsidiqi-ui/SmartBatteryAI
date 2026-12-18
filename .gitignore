@@ -1,3 +1,6 @@
 alertes_log.jsonl
 __pycache__/
 __pycache__/
+rapport_batterie.json
+historique_batteries.csv
+*.bak
