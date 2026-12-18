@@ -292,6 +292,9 @@ class SmartBatteryLayout(BoxLayout):
 
         scroll_res = ScrollView(size_hint=(1, 0.32))
         scroll_res.add_widget(self.resultat_label)
+        btn_export = Button(text="Exporter JSON / CSV", size_hint_y=None, height=42)
+        btn_export.bind(on_press=self.exporter_rapport_ui)
+        self.add_widget(btn_export)
         self.add_widget(scroll_res)
 
     def _lire_float(self, cle, defaut):
@@ -299,6 +302,17 @@ class SmartBatteryLayout(BoxLayout):
         if not texte:
             return float(defaut)
         return float(texte)
+
+    def exporter_rapport_ui(self, _instance):
+        diag = getattr(self, "dernier_diagnostic", None)
+        if not diag:
+            self.resultat_label.text = "Lance d'abord un diagnostic avant d'exporter."
+            return
+        id_bat = "BAT-01"
+        if hasattr(self, "inputs") and "id_batterie" in self.inputs:
+            id_bat = self.inputs["id_batterie"].text.strip() or "BAT-01"
+        msg = action_exporter_rapport(diag, id_bat)
+        self.resultat_label.text = msg + "\n\n" + self.resultat_label.text
 
     def lancer_diagnostic(self, _instance):
         try:
@@ -358,6 +372,17 @@ class SmartBatteryLayout(BoxLayout):
                     "rul_cycles": rapport.get("rul_cycles", "N/A"),
                     "etat": rapport.get("etat", "N/A"),
                     "alerte": alertes_str,
+                }
+                self.dernier_diagnostic = {
+                    "chimie": chimie,
+                    "cycles": cycle,
+                    "tension_v": tension_v,
+                    "r_int_mohm": resistance_mohm,
+                    "temp_c": temp_c,
+                    "courant_a": courant_a,
+                    "capacite_ah": capacite_ah,
+                    "tendance": tendance,
+                    "recu": recu_data,
                 }
                 self.resultat_label.text = formater_recu(recu_data, tendance) + "\n\n" + self.resultat_label.text
             except Exception as e:

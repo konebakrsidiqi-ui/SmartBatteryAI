@@ -246,3 +246,86 @@ def diagnostiquer_batterie(
     if detection is not None:
         diagnostic["detection_chimie"] = detection
     return diagnostic
+
+
+def estimer_soh(*args, **kwargs):
+    """Compatibilite ascendante pour diagnostic.py."""
+    autorises = ['capacite_ah', 'chimie', 'r0_propre_mohm', 'r_int_mohm', 'temperature_c', 'tension_v']
+    kw = {k: v for k, v in kwargs.items() if k in autorises}
+    res = diagnostiquer_batterie(*args, **kw)
+    return res.get("soh_pct", res) if isinstance(res, dict) else res
+def estimer_rul(*args, **kwargs):
+    """Compatibilite ascendante pour diagnostic.py."""
+    autorises = ['capacite_ah', 'chimie', 'r0_propre_mohm', 'r_int_mohm', 'temperature_c', 'tension_v']
+    kw = {k: v for k, v in kwargs.items() if k in autorises}
+    res = diagnostiquer_batterie(*args, **kw)
+    if isinstance(res, dict):
+        for cle in ("rul_cycles", "rul", "cycles_restants"):
+            if cle in res and res[cle] is not None:
+                return float(res[cle])
+        n_est = res.get("n_est")
+        n_max = res.get("n_max_ref")
+        if n_est is not None and n_max is not None:
+            return max(0.0, float(n_max) - float(n_est))
+    cycles = kwargs.get("cycle", kwargs.get("cycles", 0))
+    soh_ref = kwargs.get("soh_reference", 100.0)
+    try:
+        return max(0.0, float(soh_ref) * 10.0 - float(cycles))
+    except Exception:
+        return 0.0
+
+# --- COMPATIBILITE DIAGNOSTIC ---
+_PARAMS_DIAG = ['r_int_mohm', 'temperature_c', 'tension_v', 'chimie', 'capacite_ah', 'r0_propre_mohm']
+_POS_DIAG = ['r_int_mohm', 'temperature_c', 'tension_v', 'chimie', 'capacite_ah', 'r0_propre_mohm']
+
+def _appeler_diag_compat(args, kwargs):
+    merged = {}
+    for i, val in enumerate(args):
+        if i < len(_POS_DIAG):
+            merged[_POS_DIAG[i]] = val
+
+    alias = {
+        "temp_c": "temperature_c",
+        "resistance_mohm": "r_int_mohm",
+        "cycles": "cycle",
+    }
+    for k, v in kwargs.items():
+        cible = alias.get(k, k)
+        if cible in _PARAMS_DIAG:
+            merged[cible] = v
+
+    defaults = {
+        "chimie": "Lithium",
+        "cycle": 0,
+        "tension_v": 12.0,
+        "r_int_mohm": 10.0,
+        "temperature_c": 25.0,
+        "courant_a": 0.0,
+        "capacite_ah": 40.0,
+    }
+    for name in _PARAMS_DIAG:
+        if name not in merged and name in defaults:
+            merged[name] = defaults[name]
+
+    return diagnostiquer_batterie(**merged)
+
+def estimer_soh(*args, **kwargs):
+    res = _appeler_diag_compat(args, kwargs)
+    return res.get("soh_pct", res) if isinstance(res, dict) else res
+
+def estimer_rul(*args, **kwargs):
+    res = _appeler_diag_compat(args, kwargs)
+    if isinstance(res, dict):
+        for cle in ("rul_cycles", "rul", "cycles_restants"):
+            if cle in res and res[cle] is not None:
+                return float(res[cle])
+        n_est = res.get("n_est")
+        n_max = res.get("n_max_ref")
+        if n_est is not None and n_max is not None:
+            return max(0.0, float(n_max) - float(n_est))
+    cycles = kwargs.get("cycle", kwargs.get("cycles", 0))
+    soh_ref = kwargs.get("soh_reference", 100.0)
+    try:
+        return max(0.0, float(soh_ref) * 10.0 - float(cycles))
+    except Exception:
+        return 0.0

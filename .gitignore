@@ -1,6 +1,8 @@
-alertes_log.jsonl
-__pycache__/
-__pycache__/
-rapport_batterie.json
-historique_batteries.csv
 *.bak
+*.bak*
+__pycache__/
+alertes_log.jsonl
+fix_compat.py
+historique_batteries.csv
+patch_kivy.py
+rapport_batterie.json
