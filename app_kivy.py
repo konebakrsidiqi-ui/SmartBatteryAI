@@ -430,3 +430,68 @@ def _log_diagnostic_telemetrie(payload, rapport=None, battery_id="BAT-01"):
         _enregistrer_telemetrie(mesures=payload, rapport=rapport, battery_id=battery_id)
     except Exception:
         pass
+
+# --- ALERTES SEUILS APP_KIVY ---
+def evaluer_seuils_alerte(mesures=None, rapport=None):
+    src = {}
+    if isinstance(rapport, dict):
+        src.update(rapport)
+    if isinstance(mesures, dict):
+        src.update(mesures)
+
+    def _num(keys):
+        for k in keys:
+            v = src.get(k)
+            if isinstance(v, (int, float)):
+                return float(v)
+            if isinstance(v, str):
+                try:
+                    return float(v.replace("%", "").strip())
+                except ValueError:
+                    pass
+        return None
+
+    soh = _num(["soh_pct", "soh_physique", "soh_ml", "soh"])
+    tension = _num(["tension_v", "voltage_v", "tension"])
+    temp = _num(["temperature_c", "temp_c", "temperature"])
+
+    alertes = []
+    niveau = "OK"
+
+    def _escaler(nouveau):
+        nonlocal niveau
+        ordre = {"OK": 0, "SURVEILLANCE": 1, "CRITIQUE": 2}
+        if ordre[nouveau] > ordre[niveau]:
+            niveau = nouveau
+
+    if soh is not None:
+        if soh < 70.0:
+            alertes.append(f"SoH critique ({soh:.1f}% < 70%)")
+            _escaler("CRITIQUE")
+        elif soh < 80.0:
+            alertes.append(f"SoH bas ({soh:.1f}% < 80%)")
+            _escaler("SURVEILLANCE")
+
+    if tension is not None:
+        if tension < 10.5 or tension > 14.8:
+            alertes.append(f"Tension hors plage ({tension:.2f} V)")
+            _escaler("CRITIQUE")
+        elif tension < 11.5 or tension > 14.4:
+            alertes.append(f"Tension a surveiller ({tension:.2f} V)")
+            _escaler("SURVEILLANCE")
+
+    if temp is not None:
+        if temp >= 50.0 or temp <= 0.0:
+            alertes.append(f"Temperature critique ({temp:.1f} C)")
+            _escaler("CRITIQUE")
+        elif temp >= 40.0 or temp <= 5.0:
+            alertes.append(f"Temperature elevee/basse ({temp:.1f} C)")
+            _escaler("SURVEILLANCE")
+
+    couleurs = {
+        "OK": (0.15, 0.65, 0.30, 1.0),
+        "SURVEILLANCE": (0.90, 0.55, 0.05, 1.0),
+        "CRITIQUE": (0.85, 0.15, 0.15, 1.0),
+    }
+    texte = "Alertes : " + (" / ".join(alertes) if alertes else "Aucune")
+    return {"niveau": niveau, "couleur": couleurs[niveau], "texte": texte, "alertes": alertes}
