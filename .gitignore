@@ -6,3 +6,5 @@ fix_compat.py
 historique_batteries.csv
 patch_kivy.py
 rapport_batterie.json
+telemetry_log.jsonl
+telemetry_log.csv
