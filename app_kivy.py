@@ -377,3 +377,15 @@ class SmartBatteryApp(App):
 
 if __name__ == "__main__":
     SmartBatteryApp().run()
+
+from export_rapport import exporter_csv, exporter_json
+
+
+def action_exporter_rapport(dernier_diagnostic: dict, id_batterie: str = "BAT-01") -> str:
+    if not dernier_diagnostic:
+        return "Aucun diagnostic à exporter."
+
+    nom_base = f"rapport_{id_batterie.strip() or 'batterie'}"
+    chemin_json = exporter_json(dernier_diagnostic, f"{nom_base}.json")
+    chemin_csv = exporter_csv(dernier_diagnostic, "historique_batteries.csv")
+    return f"Export OK :\n- {chemin_json}\n- {chemin_csv}"
