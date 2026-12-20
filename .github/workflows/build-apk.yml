@@ -34,7 +34,7 @@ jobs:
           path: |
             ~/.buildozer
             ~/.gradle
-          key: buildozer-v6-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-v8-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
       - name: Install Buildozer & Cython
         run: |
