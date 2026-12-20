@@ -23,25 +23,26 @@ jobs:
           PIP_BREAK_SYSTEM_PACKAGES: "1"
         run: |
           set -e
-          SDK_DIR="${HOME}/.buildozer/android/platform/android-sdk"
+          SDK_DIR="/github/home/.buildozer/android/platform/android-sdk"
           mkdir -p "$SDK_DIR/cmdline-tools"
 
-          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ] && [ ! -x "$SDK_DIR/tools/bin/sdkmanager" ]; then
-            apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates
+          apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates openjdk-17-jdk
+
+          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
             unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
             mv /tmp/cmdtools/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
             rm -rf /tmp/cmdtools /tmp/cmdtools.zip
           fi
 
-          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$SDK_DIR/tools/bin/sdkmanager"
-          fi
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          export ANDROID_HOME="$SDK_DIR"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
 
-          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses || true
-          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" \
-            "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
+          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses || true
+          yes | sdkmanager --sdk_root="$SDK_DIR" \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
           yes | buildozer android debug
 
