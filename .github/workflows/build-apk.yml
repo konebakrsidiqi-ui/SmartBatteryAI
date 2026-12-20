@@ -27,6 +27,7 @@ jobs:
           mkdir -p "$SDK_DIR/cmdline-tools"
 
           if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ] && [ ! -x "$SDK_DIR/tools/bin/sdkmanager" ]; then
+            apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates
             curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
             unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
             mv /tmp/cmdtools/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
