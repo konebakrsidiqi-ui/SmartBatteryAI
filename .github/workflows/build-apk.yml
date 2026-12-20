@@ -20,6 +20,7 @@ jobs:
         env:
           YES: "1"
           WARN_ON_ROOT: "0"
+          PIP_BREAK_SYSTEM_PACKAGES: "1"
         run: |
           yes | buildozer android debug
 
