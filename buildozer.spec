@@ -17,7 +17,7 @@ fullscreen = 0
 # Android
 android.api = 34
 android.minapi = 23
-android.ndk = 25b
+android.ndk = 25c
 android.build_tools_version=34.0.0
 android.accept_sdk_license=True
 # IMPORTANT
