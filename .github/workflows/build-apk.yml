@@ -34,7 +34,7 @@ jobs:
           path: |
             ~/.buildozer
             ~/.gradle
-          key: buildozer-v5-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-v6-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
       - name: Install Buildozer & Cython
         run: |
@@ -44,6 +44,7 @@ jobs:
       - name: Build Android debug APK
         run: |
          rm -rf ~/.buildozer/android/platform/build-arm64-v8a/build/bootstrap_builds/sdl2
+         rm -rf .buildozer/android/platform/build-arm64-v8a/build/other_builds/python3
          buildozer android debug
 
       - name: Upload APK artifact
