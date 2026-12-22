@@ -24,21 +24,22 @@ jobs:
         run: |
           set -e
           SDK_DIR="/github/home/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_DIR/cmdline-tools"
+          mkdir -p "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools/bin"
 
           apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates openjdk-17-jdk
 
-          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
-            rm -rf "$SDK_DIR/cmdline-tools/latest"
-            mv /tmp/cmdtools/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            rm -rf /tmp/cmdtools /tmp/cmdtools.zip
-          fi
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+          rm -rf "$SDK_DIR/cmdline-tools/latest"
+          mv /tmp/cmdtools/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+          rm -rf /tmp/cmdtools /tmp/cmdtools.zip
+
+          # Compatibilité avec l'ancien chemin tools/bin/sdkmanager vérifié par Buildozer
+          ln -sf "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
 
           export ANDROID_SDK_ROOT="$SDK_DIR"
           export ANDROID_HOME="$SDK_DIR"
-          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/tools/bin:$SDK_DIR/platform-tools:$PATH"
 
           yes | sdkmanager --sdk_root="$SDK_DIR" --licenses || true
           yes | sdkmanager --sdk_root="$SDK_DIR" \
