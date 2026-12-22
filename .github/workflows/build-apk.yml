@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container:
       image: kivy/buildozer:latest
       options: "--user root"
@@ -34,18 +35,29 @@ jobs:
           mv /tmp/cmdtools/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
           rm -rf /tmp/cmdtools /tmp/cmdtools.zip
 
-          # Compatibilité avec l'ancien chemin tools/bin/sdkmanager vérifié par Buildozer
           ln -sf "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
 
           export ANDROID_SDK_ROOT="$SDK_DIR"
           export ANDROID_HOME="$SDK_DIR"
           export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/tools/bin:$SDK_DIR/platform-tools:$PATH"
 
-          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses || true
+          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses > /dev/null || true
           yes | sdkmanager --sdk_root="$SDK_DIR" \
-            "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
-          yes | buildozer android debug
+          set +e
+          yes | buildozer -v android debug 2>&1 | tee buildozer.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+          exit "$EXIT_CODE"
+
+      - name: Show tail of buildozer log on failure
+        if: failure()
+        run: |
+          echo "=== DERNIERES LIGNES ==="
+          tail -n 120 buildozer.log || true
+          echo "=== ERREURS / COMMAND FAILED ==="
+          grep -E "Command failed|ERROR:|Error:|No space left|Killed|Traceback|FAILURE" buildozer.log | tail -n 40 || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
