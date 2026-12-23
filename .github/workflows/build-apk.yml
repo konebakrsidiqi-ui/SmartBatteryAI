@@ -17,7 +17,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build Android debug APK
+      - name: Setup Android SDK and build APK
         env:
           YES: "1"
           WARN_ON_ROOT: "0"
@@ -45,21 +45,25 @@ jobs:
           yes | sdkmanager --sdk_root="$SDK_DIR" \
             "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
+          # Purge d'une distribution partielle avant compilation
+          rm -rf .buildozer/android/platform/build-*/dists/smartbatteryai
+
           set +e
-          yes | buildozer -v android debug 2>&1 | tee buildozer.log
+          yes | buildozer android debug 2>&1 | tee buildozer.log
           EXIT_CODE=${PIPESTATUS[0]}
           set -e
           exit "$EXIT_CODE"
 
-      - name: Show tail of buildozer log on failure
+      - name: Show real p4a error on failure
         if: failure()
         run: |
           echo "=== DERNIERES LIGNES ==="
-          tail -n 120 buildozer.log || true
-          echo "=== ERREURS / COMMAND FAILED ==="
-          grep -E "Command failed|ERROR:|Error:|No space left|Killed|Traceback|FAILURE" buildozer.log | tail -n 40 || true
+          tail -n 80 buildozer.log || true
+          echo "=== ERREURS FILTREES ==="
+          grep -nE "Command failed|ERROR:|Exception|Traceback|No such file|clang:|ld\.lld|Cython" buildozer.log | tail -n 60 || true
 
       - name: Upload APK artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: smartbatteryai-apk
