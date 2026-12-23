@@ -9,6 +9,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    concurrency:
+      group: smartbatteryai-${{ github.ref }}
+      cancel-in-progress: true
     container:
       image: kivy/buildozer:latest
       options: "--user root"
@@ -18,6 +21,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Android SDK and build APK
+        shell: bash
         env:
           YES: "1"
           WARN_ON_ROOT: "0"
@@ -45,17 +49,17 @@ jobs:
           yes | sdkmanager --sdk_root="$SDK_DIR" \
             "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
-          # Purge d'une distribution partielle avant compilation
           rm -rf .buildozer/android/platform/build-*/dists/smartbatteryai
 
           set +e
-          yes | buildozer android debug 2>&1 | tee buildozer.log
-          EXIT_CODE=${PIPESTATUS[0]}
+          yes | buildozer android debug > buildozer.log 2>&1
+          RC=$?
           set -e
-          exit "$EXIT_CODE"
+          exit "$RC"
 
       - name: Show real p4a error on failure
         if: failure()
+        shell: bash
         run: |
           echo "=== DERNIERES LIGNES ==="
           tail -n 80 buildozer.log || true
