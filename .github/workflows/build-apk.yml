@@ -1,51 +1,4 @@
-name: Build SmartBatteryAI APK
-
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    concurrency:
-      group: smartbatteryai-${{ github.ref }}
-      cancel-in-progress: true
-    container:
-      image: kivy/buildozer:latest
-      options: "--user root"
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Android SDK prerequisites
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_DIR="/github/home/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools/bin"
-
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl unzip ca-certificates openjdk-17-jdk
-
-          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
-          rm -rf "$SDK_DIR/cmdline-tools/latest"
-          mv /tmp/cmdtools/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-          rm -rf /tmp/cmdtools /tmp/cmdtools.zip
-
-          ln -sf "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
-
-          export ANDROID_SDK_ROOT="$SDK_DIR"
-          export ANDROID_HOME="$SDK_DIR"
-          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/tools/bin:$SDK_DIR/platform-tools:$PATH"
-
-          (yes || true) | sdkmanager --sdk_root="$SDK_DIR" --licenses > /dev/null
-          (yes || true) | sdkmanager --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-
-      - name: Build Android debug APK
+- name: Build Android debug APK
         shell: bash
         env:
           YES: "1"
@@ -60,28 +13,21 @@ jobs:
 
           rm -rf .buildozer/android/platform/build-*/dists/smartbatteryai
 
-          (yes || true) | buildozer android debug > "$GITHUB_WORKSPACE/buildozer.log" 2>&1
+          LOG="$GITHUB_WORKSPACE/buildozer.log"
+          (yes || true) | buildozer android debug > "$LOG" 2>&1
           RC=$?
+
+          if [ "$RC" -ne 0 ]; then
+            echo "=== DERNIERES LIGNES ==="
+            tail -n 60 "$LOG" || true
+            echo "=== ERREURS FILTREES ==="
+            grep -nE "Command failed|ERROR:|Exception|Traceback|No such file|clang:|ld\.lld|Cython" "$LOG" | tail -n 40 || true
+          fi
           exit "$RC"
 
-      - name: Show real p4a error on failure
+      - name: Upload buildozer log on failure
         if: failure()
-        shell: bash
-        run: |
-          set -u
-          LOG="$GITHUB_WORKSPACE/buildozer.log"
-          if [ ! -f "$LOG" ]; then
-            echo "buildozer.log absent : l'échec a eu lieu avant Buildozer (voir l'étape précédente)."
-            exit 0
-          fi
-          echo "=== DERNIERES LIGNES ==="
-          tail -n 80 "$LOG" || true
-          echo "=== ERREURS FILTREES ==="
-          grep -nE "Command failed|ERROR:|Exception|Traceback|No such file|clang:|ld\.lld|Cython" "$LOG" || true
-
-      - name: Upload APK artifact
-        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: smartbatteryai-apk
-          path: bin/*.apk
+          name: buildozer-log
+          path: buildozer.log
