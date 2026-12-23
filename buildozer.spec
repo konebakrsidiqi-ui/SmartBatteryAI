@@ -30,7 +30,7 @@ android.permissions = INTERNET
 presplash.filename =
 icon.filename =
 
-log_level = 2
+log_level = 1
 
 [buildozer]
 
